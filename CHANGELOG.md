@@ -6,11 +6,24 @@ Each release is also archived on Zenodo for long-term preservation and citation 
 
 [![Zenodo Archive](https://img.shields.io/badge/Zenodo%20Archive-10.5281%2Fzenodo.21727826-blue)](https://doi.org/10.5281/zenodo.21727826)
 
-
 <!-- ---
 
-### 🔜 v0.0.18 - UNRELEASED
+### 🔜 v0.0.19 - UNRELEASED
  -->
+
+---
+
+### 🚀 v0.0.18
+
+#### 🧩 Changes and improvements
+##### Microscopy I/O
+- Raised the minimum OMIO dependency to `omio-microscopy>=0.3.1`. OMIO now keeps BigTIFF enabled for large image stacks above the classic TIFF safety threshold even when a compression estimate predicts a smaller file. This prevents the 4 GiB TIFF size overflow that could leave large registered outputs incomplete. 
+
+##### Batch processing
+- The BIDS-like batch processor now checks that registration preserves the time (T) and channel (C) dimensions. If either changes, the affected input is recorded as a registration failure and no output is saved for it.
+- Added optional `expected_channels` and `verify_outputs` checks for channel counts, written OME-TIFF axes, and registration report files. Both are off by default (`None` and `False`), so existing batch calls require no new settings.
+
+
 
 ---
 
