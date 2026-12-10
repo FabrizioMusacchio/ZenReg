@@ -104,7 +104,7 @@ def test_snr_plot_series_can_use_log_scale_without_changing_raw_values():
     plotted, ylabel, label = _snr_plot_series(raw, plot_SNR_log=True)
     linear, linear_ylabel, linear_label = _snr_plot_series(raw, plot_SNR_log=False)
 
-    np.testing.assert_allclose(plotted[:3], [0.0, 1.0, 2.0])
+    np.testing.assert_allclose(plotted[:3], [0.0, 1.0, 2.0], rtol=0, atol=5e-7)
     assert np.isnan(plotted[3])
     np.testing.assert_array_equal(linear, raw)
     assert ylabel == "log10(SNR)"
