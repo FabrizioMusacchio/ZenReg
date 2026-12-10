@@ -314,6 +314,53 @@ def _output_path_for_record(output_dir: Path, record: BatchImageRecord) -> Path:
         return output_dir / f"{record.output_name_stem}_zenreg_registered.ome.tif"
     return _output_path_for_image(output_dir, record.image_path)
 
+def _registration_sidecar_paths(output_path: Path) -> tuple[Path, Path, Path]:
+    """Return the CSV, plot, and YAML paths written by save_stack."""
+
+    name = output_path.name
+    lower_name = name.lower()
+    for suffix in (".ome.tiff", ".ome.tif", ".tiff", ".tif"):
+        if lower_name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    else:
+        name = output_path.stem
+    return (
+        output_path.with_name(name + "_registration_shifts.csv"),
+        output_path.with_name(name + "_registration_summary.png"),
+        output_path.with_name(name + "_registration_settings.yaml"),
+    )
+
+def _verify_registered_output(
+    output_path: Path,
+    *,
+    expected_shape: tuple[int, ...] | None = None,
+    expected_channels: int | None = None,
+) -> None:
+    """Check OME axes and report sidecars without reading image pixels."""
+
+    import tifffile
+
+    with tifffile.TiffFile(output_path) as tif:
+        if not tif.is_ome or not tif.series:
+            raise ValueError(f"Registered output is not an OME-TIFF: {output_path}")
+        series = tif.series[0]
+        axis_sizes = dict(zip(series.axes, series.shape))
+        if not {"Y", "X"} <= axis_sizes.keys() or not set(axis_sizes) <= set(CANONICAL_AXIS_ORDER):
+            raise ValueError(f"Unexpected OME axes {series.axes!r} in {output_path}")
+        actual_shape = tuple(int(axis_sizes.get(axis, 1)) for axis in CANONICAL_AXIS_ORDER)
+    if expected_shape is not None and actual_shape != tuple(expected_shape):
+        raise ValueError(
+            f"Registered OME-TIFF shape {actual_shape} does not match in-memory "
+            f"TZCYX shape {tuple(expected_shape)}: {output_path}")
+    if expected_channels is not None and actual_shape[2] != expected_channels:
+        raise ValueError(
+            f"Registered OME-TIFF has {actual_shape[2]} channels; "
+            f"expected {expected_channels}: {output_path}")
+    missing = [path for path in _registration_sidecar_paths(output_path) if not path.is_file()]
+    if missing:
+        raise ValueError(f"Registered output is missing report files: {missing}")
+
 def _merged_stack_path_for_record(
     output_scope_dir: Path,
     record: BatchImageRecord,
@@ -1097,6 +1144,8 @@ def register_bids_like_batch(
     merged_stack_suffix: str = "_merged",
     output_folder_name: str = "zenreg_output",
     skip_registered: bool = True,
+    expected_channels: int | None = None,
+    verify_outputs: bool = False,
     load_kwargs: dict | None = None,
     register_kwargs: dict | None = None,
     save_kwargs: dict | None = None,
@@ -1172,6 +1221,12 @@ def register_bids_like_batch(
     skip_registered : bool, optional
         If True, skip an input image when its expected registered output already
         exists.
+    expected_channels : int or None, optional
+        Require this channel count after loading and after registration. Useful
+        for detecting incorrect axis interpretation in source readers.
+    verify_outputs : bool, optional
+        If True, check the written OME-TIFF axes and all registration sidecars.
+        Existing outputs are skipped only when these checks pass. Default: False.
     load_kwargs, register_kwargs, save_kwargs : dict or None, optional
         Keyword arguments forwarded directly to ``load_stack``,
         ``register_stack``, and ``save_stack``. The processor injects required
@@ -1237,6 +1292,9 @@ def register_bids_like_batch(
     base_register_kwargs = dict(register_kwargs or {})
     base_save_kwargs = dict(save_kwargs or {})
     base_raw_template_metadata = dict(raw_template_metadata or DEFAULT_RAW_TEMPLATE_METADATA)
+    if expected_channels is not None and int(expected_channels) < 1:
+        raise ValueError("expected_channels must be a positive integer or None.")
+    expected_channels = None if expected_channels is None else int(expected_channels)
 
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     processed: list[BatchProcessedRecord] = []
@@ -1285,13 +1343,22 @@ def register_bids_like_batch(
         output_path = _output_path_for_record(output_dir, record)
 
         if skip_registered and output_path.exists():
-            record_skip(
-                record,
-                reason=f"Registered output already exists: {output_path}",
-                stage="already_registered",
-                output_dir=output_dir,
-            )
-            continue
+            output_is_complete = True
+            if verify_outputs:
+                try:
+                    _verify_registered_output(output_path, expected_channels=expected_channels)
+                except (OSError, ValueError) as exc:
+                    output_is_complete = False
+                    if verbose:
+                        print(f"  existing output is incomplete; processing again: {exc}", flush=True)
+            if output_is_complete:
+                record_skip(
+                    record,
+                    reason=f"Registered output already exists: {output_path}",
+                    stage="already_registered",
+                    output_dir=output_dir,
+                )
+                continue
 
         tag_text = "_".join(_sanitize_name(tag) for tag in record.tag_folders) or "subject_root"
         input_stem = record.output_name_stem or record.image_path.stem
@@ -1351,6 +1418,16 @@ def register_bids_like_batch(
         if verbose:
             print(f"  load done; input shape: {stack.shape} (TZCYX)", flush=True)
 
+        if expected_channels is not None and int(stack.shape[2]) != expected_channels:
+            reason = (
+                f"Loaded stack has {stack.shape[2]} channels, expected {expected_channels}; "
+                "check CZI axis interpretation before registration."
+            )
+            record_skip(record, reason=reason, stage="load", output_dir=output_dir)
+            if cleanup_cache_after_save and use_memmap:
+                cleanup_omio_cache(memmap_cache_dir, full_cleanup=True, verbose=False)
+            continue
+
         if save_merged_stack and record.input_kind == "folder_stack":
             merged_output_path = _merged_stack_path_for_record(
                 record.output_scope_dir,
@@ -1398,6 +1475,16 @@ def register_bids_like_batch(
         if verbose:
             print("  registration done.", flush=True)
 
+        if int(registered.shape[0]) != int(stack.shape[0]) or int(registered.shape[2]) != int(stack.shape[2]):
+            reason = (
+                f"Registration changed T/C dimensions from {(stack.shape[0], stack.shape[2])} "
+                f"to {(registered.shape[0], registered.shape[2])}."
+            )
+            record_skip(record, reason=reason, stage="register", output_dir=output_dir)
+            if cleanup_cache_after_save and use_memmap:
+                cleanup_omio_cache(memmap_cache_dir, full_cleanup=True, verbose=False)
+            continue
+
         save_options = dict(base_save_kwargs)
         save_options.setdefault("metadata", _metadata_for_batch_output(metadata, output_path))
         save_options.setdefault("registration_details", details)
@@ -1409,6 +1496,12 @@ def register_bids_like_batch(
                     flush=True,
                 )
             written_path = save_stack(output_path, registered, **save_options)
+            if verify_outputs:
+                _verify_registered_output(
+                    written_path,
+                    expected_shape=tuple(int(value) for value in registered.shape),
+                    expected_channels=expected_channels,
+                )
         except Exception as exc:
             if not continue_on_error:
                 raise
