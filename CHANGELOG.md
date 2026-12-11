@@ -14,7 +14,7 @@ Note: whenever we update the changelog, copy this entry as a template but do not
 
 ---
 
-### 🔜 v0.0.19 - UNRELEASED
+### 🚀 v0.0.19
 
 #### 🧩 Changes and improvements
 ##### Microscopy I/O
