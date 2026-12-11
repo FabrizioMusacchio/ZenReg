@@ -7,9 +7,21 @@ Each release is also archived on Zenodo for long-term preservation and citation 
 [![Zenodo Archive](https://img.shields.io/badge/Zenodo%20Archive-10.5281%2Fzenodo.21727826-blue)](https://doi.org/10.5281/zenodo.21727826)
 
 <!-- ---
+Note: whenever we update the changelog, copy this entry as a template but do not erase it entirely. Only update the version number and the content for the new release below it.
+
+### 🔜 v0.0.20 - UNRELEASED
+ -->
+
+---
 
 ### 🔜 v0.0.19 - UNRELEASED
- -->
+
+#### 🧩 Changes and improvements
+##### Microscopy I/O
+- Raised the minimum OMIO dependency to `omio-microscopy>=0.3.2`. OMIO now checks CZI image-directory entries against physical subblocks and their headers before loading or reusing a disk cache. Inconsistent files fail with a diagnostic error, which ZenReg records at the batch load stage instead of registering an undersized stack. Faulty CZI files can be 'rescued' by exporting them from Fiji/Bio-Formats to OME-TIFF; to avoid any confusion, move the faulty CZI outside the scanned folder before rerunning ZenReg.
+
+##### Stacked-folder batch processing
+- Each tagged stack folder contributes only its first matching image file to a merged batch input. After rescuing a CZI by exporting it from Fiji/Bio-Formats to OME-TIFF, move or archive the faulty CZI outside the scanned `TL_*` folder before rerunning the batch; otherwise the CZI may be selected instead of the exported OME-TIFF.
 
 ---
 
