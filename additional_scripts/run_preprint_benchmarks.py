@@ -22,6 +22,8 @@ Run only a specific benchmark:
     conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case snr
     
     conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case drift
+
+    conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case drift_x_pairs
     
     conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case piecewise
     
@@ -30,6 +32,13 @@ Run only a specific benchmark:
     conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case projection_parallel
 
     conda run -n zenreg2 python additional_scripts/run_preprint_benchmarks.py --case memory
+
+For the revised Figure 3e/f, run ``--case drift_x_pairs`` explicitly. The
+default full run retains the earlier drift-scale test and does not generate
+the x-displacement pair results used in the revised panels.
+
+author: Fabrizio Musacchio
+date:   Aug 2026
 """
 # %% IMPORTS
 from __future__ import annotations
@@ -546,6 +555,7 @@ def _run_translation_registration(
     n_jobs: int,
     filter_projections: bool = False,
     registration_template_time_range=None,
+    max_xy_shifts: tuple[float, float] | None = (64, 64),
 ):
     method, extra = _normalize_method_name(method_label)
     before = _frame_correlations(
@@ -563,7 +573,7 @@ def _run_translation_registration(
         projection_method="max",
         zreg=bool(zreg),
         filter_projections=bool(filter_projections),
-        max_xy_shifts=(64, 64),
+        max_xy_shifts=max_xy_shifts,
         max_z_shifts=8 if zreg else None,
         n_jobs=int(n_jobs),
         nc_n_jobs=int(n_jobs),
@@ -1056,6 +1066,101 @@ def run_drift_benchmarks(args) -> None:
                 )
             )
     _write_rows(OUTPUT_DIR / "drift_benchmark_metrics.csv", rows)
+
+
+def run_drift_x_pair_benchmarks(args, *, boundary_probe: bool = False) -> None:
+    """Measure shift error for independent 2D pairs displaced only in x."""
+
+    if boundary_probe:
+        distances = [127, 128]
+    elif args.quick:
+        distances = [0, 20, 40, 60, 80, 120]
+    else:
+        distances = [0, 2, 5, 10, 15, 20, 25, 30, 40, 50, 60, 65, 70, 80, 90, 100, 110, 120, 127]
+    repetitions = 1 if args.quick and not boundary_probe else 5
+    noise_sigma = 0.025
+    clean_stack, _ = create_2d_motion_distorted_stack(
+        time_count=2,
+        channel_count=2,
+        shape_yx=(128, 128),
+        noise_sigma=0.0,
+        random_state=1401,
+    )
+    clean_reference = np.asarray(clean_stack[0], dtype=np.float32)
+    methods = [
+        ("phase", "phase", False),
+        ("pystackreg", "pystackreg", False),
+        ("normcorre", "normcorre", False),
+        ("phase", "phase_median_filter", True),
+        ("pystackreg", "pystackreg_median_filter", True),
+        ("normcorre_gsig", "normcorre_gsig", False),
+    ]
+    rows = []
+    for repetition in range(repetitions):
+        print(f"Running x-only drift pairs: repetition {repetition + 1}/{repetitions}", flush=True)
+        rng = np.random.default_rng(2401 + repetition)
+        reference = np.maximum(
+            clean_reference + rng.normal(0, noise_sigma, size=clean_reference.shape).astype(np.float32),
+            0.0,
+        )
+        for distance_px in distances:
+            moved = np.empty_like(clean_reference)
+            for z in range(clean_reference.shape[0]):
+                for c in range(clean_reference.shape[1]):
+                    moved[z, c] = ndi_shift(
+                        clean_reference[z, c],
+                        shift=(0.0, float(distance_px)),
+                        order=1,
+                        mode="constant",
+                        cval=0.0,
+                    )
+            moving = np.maximum(
+                moved + rng.normal(0, noise_sigma, size=moved.shape).astype(np.float32),
+                0.0,
+            )
+            stack = np.stack((reference, moving), axis=0)
+            applied = np.asarray([[0.0, 0.0], [0.0, float(distance_px)]], dtype=np.float32)
+            for method_label, output_label, filter_projections in methods:
+                _, _, estimated, expected, errors, before, after, summary = _run_translation_registration(
+                    stack,
+                    applied_shift=applied,
+                    method_label=method_label,
+                    dimension="2d_t_x_only_pair",
+                    time_registration_mode="projection",
+                    zreg=False,
+                    n_jobs=args.n_jobs,
+                    filter_projections=filter_projections,
+                    max_xy_shifts=None,
+                )
+                scenario = (
+                    "drift_x_pair_prefilter" if output_label != method_label or method_label == "normcorre_gsig"
+                    else "drift_x_pair"
+                )
+                moving_row = _per_frame_rows(
+                    scenario=scenario,
+                    variable="x_displacement_px",
+                    level=float(distance_px),
+                    method_label=output_label,
+                    estimated=estimated,
+                    expected=expected,
+                    errors=errors,
+                    before=before,
+                    after=after,
+                    runtime_s=summary["runtime_s"],
+                )[1]
+                moving_row.update(
+                    repetition=repetition,
+                    noise_sigma=noise_sigma,
+                    height_px=128,
+                    width_px=128,
+                    max_xy_shifts="none",
+                )
+                rows.append(moving_row)
+    if boundary_probe:
+        output_name = "drift_x_pair_boundary_probe.csv"
+    else:
+        output_name = "drift_x_pair_benchmark_metrics_quick.csv" if args.quick else "drift_x_pair_benchmark_metrics.csv"
+    _write_rows(OUTPUT_DIR / output_name, rows)
 
 def run_piecewise_benchmark(args) -> None:
     print("Running piecewise 2D+t translation benchmark")
@@ -1581,6 +1686,8 @@ def parse_args():
             "representative_random_walk",
             "snr",
             "drift",
+            "drift_x_pairs",
+            "drift_x_boundary",
             "piecewise",
             "rigid3d",
             "projection_parallel",
@@ -1615,6 +1722,12 @@ def main() -> None:
     if selected in {"drift", "all"}:
         print("Running drift-amplitude benchmarks")
         run_drift_benchmarks(args)
+    if selected == "drift_x_pairs":
+        print("Running x-only drift pair benchmarks")
+        run_drift_x_pair_benchmarks(args)
+    if selected == "drift_x_boundary":
+        print("Probing 127/128-px x-only displacement separately")
+        run_drift_x_pair_benchmarks(args, boundary_probe=True)
     if selected in {"piecewise", "all"}:
         print("Running piecewise translation benchmark")
         run_piecewise_benchmark(args)
