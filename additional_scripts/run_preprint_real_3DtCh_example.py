@@ -31,6 +31,7 @@ matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
 import numpy as np
 
+from figure_colormaps import SIGNED_RESIDUAL_CMAP
 from zenreg import create_stack_metadata, load_stack, register_stack, save_stack, update_stack_metadata
 # %% PATHS AND STYLE
 REPO_ROOT    = Path(__file__).resolve().parents[1]
@@ -572,13 +573,13 @@ save_image_panel("panel_a.png",
                  show_scaling=True)
 save_image_panel("panel_b.png", image_panels[channel0]["moving"], f"ch{channel0} raw t={t_after}")
 save_image_panel("panel_c.png", image_panels[channel0]["registered"], f"ch{channel0} registered t={t_after}")
-save_image_panel("panel_d.png", image_panels[channel0]["raw_difference"], f"ch{channel0} ref - raw", cmap="bwr", diverging=True, vmax_abs=image_panels[channel0]["difference_vmax_abs"])
-save_image_panel("panel_e.png", image_panels[channel0]["registered_difference"], f"ch{channel0} registered ref - t", cmap="bwr", diverging=True, vmax_abs=image_panels[channel0]["difference_vmax_abs"], colorbar=True)
+save_image_panel("panel_d.png", image_panels[channel0]["raw_difference"], f"ch{channel0} ref - raw", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=image_panels[channel0]["difference_vmax_abs"])
+save_image_panel("panel_e.png", image_panels[channel0]["registered_difference"], f"ch{channel0} registered ref - t", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=image_panels[channel0]["difference_vmax_abs"], colorbar=True)
 save_image_panel("panel_f.png", image_panels[channel1]["reference"], f"ch{channel1} reference t={reference_time}")
 save_image_panel("panel_g.png", image_panels[channel1]["moving"], f"ch{channel1} raw t={t_after}")
 save_image_panel("panel_h.png", image_panels[channel1]["registered"], f"ch{channel1} registered t={t_after}")
-save_image_panel("panel_i.png", image_panels[channel1]["raw_difference"], f"ch{channel1} ref - raw", cmap="bwr", diverging=True, vmax_abs=image_panels[channel1]["difference_vmax_abs"])
-save_image_panel("panel_j.png", image_panels[channel1]["registered_difference"], f"ch{channel1} registered ref - t", cmap="bwr", diverging=True, vmax_abs=image_panels[channel1]["difference_vmax_abs"], colorbar=True)
+save_image_panel("panel_i.png", image_panels[channel1]["raw_difference"], f"ch{channel1} ref - raw", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=image_panels[channel1]["difference_vmax_abs"])
+save_image_panel("panel_j.png", image_panels[channel1]["registered_difference"], f"ch{channel1} registered ref - t", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=image_panels[channel1]["difference_vmax_abs"], colorbar=True)
 save_line_panel("panel_k.pdf", 
                 "estimated 3D shifts", 
                 "time frame", 
