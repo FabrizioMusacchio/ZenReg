@@ -265,7 +265,18 @@ def save_movie(spec: MovieSpec) -> Path:
     mp4_path = output_dir / f"{spec.name}.mp4"
     gif_path = output_dir / f"{spec.name}.gif"
     if FFMpegWriter.isAvailable():
-        animation.save(mp4_path, writer=FFMpegWriter(fps=FPS, codec="libx264", bitrate=2400))
+        writer = FFMpegWriter(
+            fps=FPS,
+            codec="libx264",
+            bitrate=2400,
+            extra_args=[
+                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                "-pix_fmt", "yuv420p",
+                "-profile:v", "baseline",
+                "-movflags", "+faststart",
+            ],
+        )
+        animation.save(mp4_path, writer=writer)
         output = mp4_path
     else:
         animation.save(gif_path, writer=PillowWriter(fps=FPS))
