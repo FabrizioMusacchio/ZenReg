@@ -8,6 +8,9 @@ script:
 
 The CaImAn demo movie itself is not shipped with ZenReg. Download instructions
 are provided in ``example_data/CaImAn_example_Ca_file/README.md``.
+
+author: Fabrizio Musacchio
+date:   Aug 2026
 """
 # %% IMPORTS
 import csv
@@ -26,6 +29,7 @@ matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
 import numpy as np
 
+from figure_colormaps import SIGNED_RESIDUAL_CMAP
 from zenreg import create_stack_metadata, load_stack, register_stack, save_stack, update_stack_metadata
 from zenreg.registration import _compute_registration_frame_correlations
 # %% PATHS, STYLE AND REGISTRATION SETTINGS
@@ -430,11 +434,11 @@ save_image_panel("panel_a.png",
                  show_scaling=True)
 save_image_panel("panel_b.png", raw_t0_image, "raw t=0")
 save_image_panel("panel_c.png", raw_t1_image, f"raw t={moving_time}")
-save_image_panel("panel_d.png", raw_difference_image, f"raw t$_{{{moving_time}}}$-t$_0$", cmap="coolwarm", diverging=True, vmax_abs=difference_vmax_abs, colorbar=True)
+save_image_panel("panel_d.png", raw_difference_image, f"raw t$_{{{moving_time}}}$-t$_0$", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=difference_vmax_abs, colorbar=True)
 save_image_panel("panel_e.png", raw_local_correlation_image, "raw local correlation", cmap="magma", colorbar=True)
 save_image_panel("panel_f.png", registered_t0_image, "registered t=0")
 save_image_panel("panel_g.png", registered_t1_image, f"registered t={moving_time}")
-save_image_panel("panel_h.png", registered_difference_image, f"registered t$_{{{moving_time}}}$-t$_0$", cmap="coolwarm", diverging=True, vmax_abs=difference_vmax_abs, colorbar=True)
+save_image_panel("panel_h.png", registered_difference_image, f"registered t$_{{{moving_time}}}$-t$_0$", cmap=SIGNED_RESIDUAL_CMAP, diverging=True, vmax_abs=difference_vmax_abs, colorbar=True)
 save_image_panel("panel_i.png", registered_local_correlation_image, "registered local correlation", cmap="magma", colorbar=True)
 save_line_panel("panel_j.pdf", "translation estimate", "frame", "correction (px)", plot_translation_estimates)
 save_line_panel("panel_k.pdf", "template correlation", "frame", "Pearson r", plot_template_correlation, ylim=(0, 1.05))
