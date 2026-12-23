@@ -4,6 +4,14 @@ Run after ``run_preprint_benchmarks.py``:
 
     conda run -n zenreg2 python additional_scripts/plot_preprint_benchmarks.py
 
+For the revised Figure 3e/f, first generate the ``drift_x_pairs`` benchmark
+results, then run:
+
+    conda run -n zenreg2 python additional_scripts/plot_preprint_benchmarks.py --figure3-drift-x-var-only
+
+Use ``panel_e_var`` and ``panel_f_var`` in the final figure assembly. The
+default draft composite retains the earlier drift-scale panels.
+
 The script writes individual figure panels and draft composite PDFs into
 ``papers/preprint/figures``. It is intentionally centralized so panel sizes,
 colors, limits, and labels can be adjusted in one place before final figure
@@ -12,11 +20,13 @@ assembly.
 # %% IMPORTS
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import os
 import tempfile
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -26,9 +36,11 @@ import matplotlib
 
 matplotlib.use("Agg", force=True)
 import matplotlib.pyplot as plt
+from matplotlib.colors import Colormap
 from matplotlib.patches import Patch
 import numpy as np
 
+from figure_colormaps import SIGNED_RESIDUAL_CMAP
 from zenreg import z_project
 # %% PATHS AND CONSTANTS
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -142,7 +154,7 @@ class PanelConfig:
     legend_loc: str = "best"
     spines: dict[str, bool] = field(default_factory=lambda: DEFAULT_SPINES.copy())
     grid_axis: str | None = "y"
-    cmap: str | None = None
+    cmap: str | Colormap | None = None
 
 def image_panel(output_subdir: str, output_name: str, title: str, *, figsize_cm=(5.4, 5.1), cmap="gray") -> PanelConfig:
     return PanelConfig(output_subdir, output_name, figsize_cm, title, cmap=cmap, grid_axis=None)
@@ -183,10 +195,10 @@ FIG2_PANELS = {
     "template": image_panel("figure2", "panel_a.png", "all-frame max template"),
     "raw_t0": image_panel("figure2", "panel_b.png", "raw t=0"),
     "raw_t1": image_panel("figure2", "panel_c.png", "raw t=25"),
-    "raw_diff": image_panel("figure2", "panel_d.png", "raw difference", cmap="coolwarm"),
+    "raw_diff": image_panel("figure2", "panel_d.png", "raw difference", cmap=SIGNED_RESIDUAL_CMAP),
     "reg_t0": image_panel("figure2", "panel_e.png", "registered t=0"),
     "reg_t1": image_panel("figure2", "panel_f.png", "registered t=25"),
-    "reg_diff": image_panel("figure2", "panel_g.png", "registered difference", cmap="coolwarm"),
+    "reg_diff": image_panel("figure2", "panel_g.png", "registered difference", cmap=SIGNED_RESIDUAL_CMAP),
     "shifts": plot_panel("figure2", 
                          "panel_h.pdf", "translation estimate", ylabel="correction (px)", 
                          xlabel="frame", 
@@ -214,8 +226,8 @@ FIGS3_PANELS = {
 
 FIG3_PANELS = {
     "snr_2d": plot_panel("figure3", "panel_a.pdf", "2D+t noise", 
-                         xlabel="noise sigma", ylabel="mean abs. error (px)", 
-                         legend_show=True,
+                         xlabel="noise sigma", ylabel="mean abs. error (px)",
+                         legend_show=False,
                          figsize_cm=(4.3, 4.0)),
     "snr_2d_filter": plot_panel("figure3", "panel_b.pdf", "2D+t noise+filters", 
                                 xlabel="noise sigma", ylabel="mean abs. error (px)", 
@@ -229,11 +241,11 @@ FIG3_PANELS = {
                                 legend_show=False, 
                                 figsize_cm=(4.3, 4.0)),
     "drift_2d": plot_panel("figure3", "panel_e.pdf", "drift amplitude", 
-                           xlabel="drift scale", ylabel="mean abs. error (px)", 
+                           xlabel="max. displacement (px)", ylabel="mean abs. error (px)",
                            legend_show=False, 
                            figsize_cm=(4.3, 4.0)),
     "drift_2d_filter": plot_panel("figure3", "panel_f.pdf", "drift amplitude+filters", 
-                                  xlabel="drift scale", ylabel="mean abs. error (px)", 
+                                  xlabel="max. displacement (px)", ylabel="mean abs. error (px)",
                                   legend_show=False, 
                                   figsize_cm=(4.3, 4.0)),
     "piecewise": plot_panel("figure3", "panel_g.pdf", "piecewise motion", ylabel="mean Pearson r", 
@@ -241,17 +253,32 @@ FIG3_PANELS = {
     "runtime": plot_panel("figure3", "panel_h.pdf", "runtime", ylabel="seconds", 
                           figsize_cm=(4.3, 4.0))}
 
+FIG3_X_PAIR_VAR_PANELS = {
+    "raw": replace(
+        FIG3_PANELS["drift_2d"],
+        output_name="panel_e_var.pdf",
+        title="x displacement",
+        xlabel="imposed x shift (px)",
+    ),
+    "filtered": replace(
+        FIG3_PANELS["drift_2d_filter"],
+        output_name="panel_f_var.pdf",
+        title="x displacement+filters",
+        xlabel="imposed x shift (px)",
+    ),
+}
+
 FIG4_PANELS = {
     "dense_ref": image_panel("figure4", "panel_a.png", "dense reference"),
     "dense_raw": image_panel("figure4", "panel_b.png", "dense moving"),
     "dense_reg": image_panel("figure4", "panel_c.png", "dense registered"),
-    "dense_raw_diff": image_panel("figure4", "panel_d.png", "dense ref - moving", cmap="bwr"),
-    "dense_reg_diff": image_panel("figure4", "panel_e.png", "dense ref - registered", cmap="bwr"),
+    "dense_raw_diff": image_panel("figure4", "panel_d.png", "dense ref - moving", cmap=SIGNED_RESIDUAL_CMAP),
+    "dense_reg_diff": image_panel("figure4", "panel_e.png", "dense ref - registered", cmap=SIGNED_RESIDUAL_CMAP),
     "sparse_ref": image_panel("figure4", "panel_f.png", "puncta reference"),
     "sparse_raw": image_panel("figure4", "panel_g.png", "puncta moving"),
     "sparse_reg": image_panel("figure4", "panel_h.png", "puncta registered"),
-    "sparse_raw_diff": image_panel("figure4", "panel_i.png", "puncta ref - moving", cmap="bwr"),
-    "sparse_reg_diff": image_panel("figure4", "panel_j.png", "puncta ref - registered", cmap="bwr"),
+    "sparse_raw_diff": image_panel("figure4", "panel_i.png", "puncta ref - moving", cmap=SIGNED_RESIDUAL_CMAP),
+    "sparse_reg_diff": image_panel("figure4", "panel_j.png", "puncta ref - registered", cmap=SIGNED_RESIDUAL_CMAP),
     "shift_error": plot_panel("figure4", "panel_k.pdf", "3D translation error", 
                               xlabel="frame", ylabel="mean abs. error (px)", 
                               legend_show=True,
@@ -414,6 +441,8 @@ def _line_plot_from_grouped(
     x_index: int,
     method_index: int,
     x_cast=float,
+    x_transform: Callable[[float], float] | None = None,
+    decorate_axes: Callable[[plt.Axes], None] | None = None,
 ):
     if not grouped:
         _placeholder(config, "No benchmark data found.\nRun run_preprint_benchmarks.py first.")
@@ -424,7 +453,11 @@ def _line_plot_from_grouped(
     methods.extend(sorted(found_methods.difference(methods)))
     for method in methods:
         points = sorted(
-            [(x_cast(key[x_index]), value) for key, value in grouped.items() if key[method_index] == method],
+            [
+                (x_transform(x_cast(key[x_index])) if x_transform else x_cast(key[x_index]), value)
+                for key, value in grouped.items()
+                if key[method_index] == method
+            ],
             key=lambda item: item[0],
         )
         if not points:
@@ -442,7 +475,51 @@ def _line_plot_from_grouped(
             label=LABELS.get(method, method),
         )
     _maybe_legend(ax, config)
+    if decorate_axes is not None:
+        decorate_axes(ax)
     _save(fig, config)
+
+
+def _add_nominal_snr_axis(ax: plt.Axes) -> None:
+    ax.set_xlim(0, 5.15)
+    upper = ax.secondary_xaxis("top")
+    sigma_ticks = [0.5, 1.0, 2.0, 5.0]
+    upper.set_xticks(sigma_ticks, [f"{1 / sigma:g}" for sigma in sigma_ticks])
+    upper.set_xlabel("nominal peak SNR", fontsize=FONT_SIZE, labelpad=1)
+    upper.tick_params(labelsize=FONT_SIZE, length=2, pad=1)
+    ax.set_title(ax.get_title(), pad=29)
+
+
+def _drift_max_displacement_by_scale(rows: list[dict[str, str]]) -> dict[float, float]:
+    maxima: dict[float, float] = defaultdict(float)
+    for row in rows:
+        if row.get("scenario") != "drift_2d_translation" or row.get("method") != "phase":
+            continue
+        scale = _float(row, "level")
+        displacement = np.hypot(_float(row, "expected_y"), _float(row, "expected_x"))
+        maxima[scale] = max(maxima[scale], displacement)
+    return dict(maxima)
+
+
+def _add_drift_axes(ax: plt.Axes, base_max_displacement: float) -> None:
+    ax.set_xlim(0, 315)
+    ax.set_xticks([0, 100, 200, 300])
+    ax.axvline(128, color="#666666", linewidth=0.9, linestyle=":", zorder=1)
+    ax.text(
+        5, 0.97, "FOV\n128x128 px", transform=ax.get_xaxis_transform(),
+        va="top", ha="left", fontsize=7, color="#555555",
+    )
+    upper = ax.secondary_xaxis(
+        "top",
+        functions=(
+            lambda displacement: displacement / base_max_displacement,
+            lambda scale: scale * base_max_displacement,
+        ),
+    )
+    upper.set_xticks([0, 10, 20, 30, 40, 50])
+    upper.set_xlabel("drift scale", fontsize=FONT_SIZE, labelpad=1)
+    upper.tick_params(labelsize=FONT_SIZE, length=2, pad=1)
+    ax.set_title(ax.get_title(), pad=29)
 # %% FIGURE 2 AND SUPPLEMENTARY RANDOM-WALK FIGURE
 def _plot_representative_2d_from_npz(
     *,
@@ -542,46 +619,65 @@ def plot_figureS3() -> None:
     )
 
 # %% FIGURE 3
-def plot_figure3() -> None:
+def plot_figure3(*, noise_only: bool = False) -> None:
+    """Render Figure 3; old drift-scale panels e/f are obsolete comparison plots."""
     snr_rows = _read_rows(BENCHMARK_DIR / "snr_benchmark_metrics.csv")
     drift_rows = _read_rows(BENCHMARK_DIR / "drift_benchmark_metrics.csv")
     piecewise_rows = _read_rows(BENCHMARK_DIR / "piecewise_benchmark_metrics.csv")
+    drift_displacements = _drift_max_displacement_by_scale(drift_rows)
+    base_max_displacement = drift_displacements.get(1.0)
+    if drift_rows and base_max_displacement is None:
+        raise ValueError("Drift benchmark is missing the scale-1 reference trajectory")
+
+    def decorate_drift(ax: plt.Axes) -> None:
+        if base_max_displacement is not None:
+            _add_drift_axes(ax, base_max_displacement)
 
     _line_plot_from_grouped(
         FIG3_PANELS["snr_2d"],
         _group_mean(snr_rows, scenario="snr_2d_translation", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        decorate_axes=_add_nominal_snr_axis,
     )
     _line_plot_from_grouped(
         FIG3_PANELS["snr_2d_filter"],
         _group_mean(snr_rows, scenario="snr_2d_translation_prefilter", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        decorate_axes=_add_nominal_snr_axis,
     )
     _line_plot_from_grouped(
         FIG3_PANELS["snr_3d"],
         _group_mean(snr_rows, scenario="snr_3d_projection_translation", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        decorate_axes=_add_nominal_snr_axis,
     )
     _line_plot_from_grouped(
         FIG3_PANELS["snr_3d_filter"],
         _group_mean(snr_rows, scenario="snr_3d_projection_translation_prefilter", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        decorate_axes=_add_nominal_snr_axis,
     )
+    if noise_only:
+        return
     _line_plot_from_grouped(
         FIG3_PANELS["drift_2d"],
         _group_mean(drift_rows, scenario="drift_2d_translation", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        x_transform=drift_displacements.__getitem__ if drift_displacements else None,
+        decorate_axes=decorate_drift,
     )
     _line_plot_from_grouped(
         FIG3_PANELS["drift_2d_filter"],
         _group_mean(drift_rows, scenario="drift_2d_translation_prefilter", value_key="abs_error_mean", group_keys=("level", "method")),
         x_index=0,
         method_index=1,
+        x_transform=drift_displacements.__getitem__ if drift_displacements else None,
+        decorate_axes=decorate_drift,
     )
 
     if piecewise_rows:
@@ -615,6 +711,27 @@ def plot_figure3() -> None:
         _placeholder(FIG3_PANELS["runtime"], "Runtime benchmark missing.\nRun --case snr.")
 
     assemble_figure("figure3", [f"panel_{letter}.png" for letter in "abcdefgh"], columns=4, title="Robustness benchmarks")
+
+
+def plot_figure3_drift_x_variants() -> None:
+    """Render x-only e/f variants added for the revision, preserving old panels."""
+    rows = _read_rows(BENCHMARK_DIR / "drift_x_pair_benchmark_metrics.csv")
+
+    def decorate_axes(ax: plt.Axes) -> None:
+        ax.set_xlim(0, 135)
+        ax.set_xticks([0, 32, 64, 96, 128])
+        ax.axvline(128, color="#666666", linewidth=0.9, linestyle=":", zorder=1)
+        ax.text(0.02, 0.97, "FOV 128x128 px", transform=ax.transAxes,
+                ha="left", va="top", fontsize=7, color="#555555")
+
+    for key, scenario in (("raw", "drift_x_pair"), ("filtered", "drift_x_pair_prefilter")):
+        _line_plot_from_grouped(
+            FIG3_X_PAIR_VAR_PANELS[key],
+            _group_mean(rows, scenario=scenario, value_key="abs_error_mean", group_keys=("level", "method")),
+            x_index=0,
+            method_index=1,
+            decorate_axes=decorate_axes,
+        )
 # %% FIGURE 4
 def plot_figure4() -> None:
     rows = _read_rows(BENCHMARK_DIR / "rigid3d_benchmark_metrics.csv")
@@ -1090,6 +1207,27 @@ def assemble_figure(figure_dir_name: str, panel_names: list[str | None], *, colu
 
 # %% MAIN FUNCTION
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--figure3-only", action="store_true", help="Render only Figure 3 panels and draft composite")
+    parser.add_argument("--figure3-noise-only", action="store_true", help="Render only Figure 3 noise panels a-d")
+    parser.add_argument("--figure3-drift-x-var-only", action="store_true", help="Render only alternative x-drift panels e/f")
+    parser.add_argument("--output-dir", type=Path, help="Override the default figure output directory")
+    args = parser.parse_args()
+    global FIGURES_DIR
+    if args.output_dir is not None:
+        FIGURES_DIR = args.output_dir
+    if args.figure3_drift_x_var_only:
+        plot_figure3_drift_x_variants()
+        print(f"Wrote alternative x-drift panels to {FIGURES_DIR / 'figure3'}")
+        return
+    if args.figure3_noise_only:
+        plot_figure3(noise_only=True)
+        print(f"Wrote Figure 3 noise panels to {FIGURES_DIR / 'figure3'}")
+        return
+    if args.figure3_only:
+        plot_figure3()
+        print(f"Wrote Figure 3 preview panels to {FIGURES_DIR / 'figure3'}")
+        return
     plot_figure2()
     plot_figureS3()
     plot_figure3()
